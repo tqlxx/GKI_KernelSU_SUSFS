@@ -134,6 +134,11 @@ jobs:
 
       - name: Initialize Config Fragment
         uses: ./.github/actions/initialize-config-fragment
+      - name: Spoof /proc/config.gz With Stock Config
+        uses: ./.github/actions/stock-config
+        with:
+          version: ${{ inputs.version }}
+          page_size: ${{ inputs.page_size }}
       - name: Set Build Timestamp
         uses: ./.github/actions/set-build-timestamp-from-kernel-commit
         with:
@@ -398,6 +403,29 @@ jobs:
         with:
           version: ${{ inputs.version }}
           page_size: ${{ inputs.page_size }}
+
+      - name: Verify /proc/config.gz Spoofing
+        shell: bash
+        run: |
+          set -euo pipefail
+          STOCK="${{ github.workspace }}/config/stock_defconfig"
+          IMG="${{ github.workspace }}/AnyKernel3/Image"
+          EXTRACT="${{ github.workspace }}/kernel/common/scripts/extract-ikconfig"
+          if [ ! -f "$STOCK" ]; then
+            echo "No committed config/stock_defconfig — skipping strict /proc/config.gz verification"
+            exit 0
+          fi
+          [ -f "$IMG" ] || { echo "ERROR: kernel Image not found at $IMG" >&2; exit 1; }
+          [ -f "$EXTRACT" ] || { echo "ERROR: extract-ikconfig not found at $EXTRACT" >&2; exit 1; }
+          TMP_CFG="$(mktemp)"
+          trap 'rm -f "$TMP_CFG"' EXIT
+          sh "$EXTRACT" "$IMG" > "$TMP_CFG"
+          if ! cmp -s "$STOCK" "$TMP_CFG"; then
+            echo "ERROR: embedded /proc/config.gz in Image does not match config/stock_defconfig" >&2
+            diff -u "$STOCK" "$TMP_CFG" | head -n 40 >&2 || true
+            exit 1
+          fi
+          echo "[+] Verified: embedded /proc/config.gz in Image matches config/stock_defconfig byte-for-byte ($(wc -l < "$TMP_CFG") lines)"
 
       - name: ABI gate
         # Compares Module.symvers CRCs against the stock ABI of the tree that was

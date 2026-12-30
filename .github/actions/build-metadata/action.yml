@@ -55,9 +55,11 @@ runs:
         if [ "$NOMOUNT_ENABLED" = "true" ]; then
           METHOD="GKI source build with SHA-pinned root implementation, SUSFS, and NoMount metamodule"
           NOMOUNT_MODULE_COMMIT="${{ inputs.nomount_commit }}"
+          NOMOUNT_EFFECTIVE_COMMIT="${NOMOUNT_COMMIT:-$NOMOUNT_MODULE_COMMIT}"
         else
           METHOD="GKI source build with SHA-pinned root implementation and SUSFS"
           NOMOUNT_MODULE_COMMIT="N/A"
+          NOMOUNT_EFFECTIVE_COMMIT="N/A"
         fi
 
         metadata_file="/tmp/${SUMMARY_BASE}-metadata.json"
@@ -194,7 +196,7 @@ runs:
           --arg root_version "${ROOT_VERSION:-${KSU_GIT_TAG:-N/A}}" \
           --arg root_commit "${ROOT_COMMIT:-${KSU_COMMIT:-N/A}}" \
           --arg susfs_commit "${SUSFS_COMMIT:-N/A}" \
-          --arg nomount_commit "${NOMOUNT_COMMIT:-N/A}" \
+          --arg nomount_commit "$NOMOUNT_EFFECTIVE_COMMIT" \
           --arg usba_commit "${USBA_COMMIT:-N/A}" \
           --arg android_branch "${{ inputs.android_version }}-${{ inputs.kernel_version }}-${{ inputs.ack_release_month }}" \
           --arg kmi "${{ inputs.android_version }}-${{ inputs.kernel_version }}" \
