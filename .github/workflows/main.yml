@@ -1344,6 +1344,7 @@ jobs:
       !contains(needs.*.result, 'cancelled')
     permissions:
       contents: write
+      actions: read
     needs:
       - resolve-sources
       - build-android12-5-10
@@ -1600,11 +1601,39 @@ jobs:
           fi
 
       - name: Download NoMount metamodule
-        uses: actions/download-artifact@v7
-        with:
-          path: release-assets
-          pattern: "*NoMount-Metamodule*"
-          merge-multiple: false
+        if: inputs.use_nomount
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+
+          names=$(mktemp)
+          for page in $(seq 1 20); do
+            batch=$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts?per_page=100&page=${page}" \
+              --jq '.artifacts[].name' || true)
+            [ -z "$batch" ] && break
+            printf '%s\n' "$batch" >> "$names"
+            count=$(grep -c . <<<"$batch" || true)
+            [ "$count" -lt 100 ] && break
+          done
+          mapfile -t nm < <(grep -iE 'nomount.*metamodule' "$names" | sort -u || true)
+          rm -f "$names"
+
+          echo "Found ${#nm[@]} NoMount metamodule artifact(s)"
+          for name in "${nm[@]}"; do
+            dest="release-assets/${name}"
+            [[ -d "$dest" ]] && continue
+            artifact_id=$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts?name=${name}" \
+              --jq '.artifacts[0].id // empty' || true)
+            if [[ -z "$artifact_id" ]]; then
+              echo "ERROR: no artifact id for ${name}" >&2
+              exit 1
+            fi
+            gh api "repos/${{ github.repository }}/actions/artifacts/${artifact_id}/zip" > /tmp/nm.zip
+            mkdir -p "$dest" && unzip -q -o /tmp/nm.zip -d "$dest"
+            rm -f /tmp/nm.zip
+          done
 
       - name: Zip AnyKernel3 for Release
         run: |
