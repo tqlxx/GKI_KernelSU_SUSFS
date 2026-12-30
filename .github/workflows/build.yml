@@ -18,7 +18,7 @@ on:
       sublevel:
         required: true
         type: string
-      os_patch_level:
+      ack_release_month:
         required: true
         type: string
       variant:
@@ -27,10 +27,6 @@ on:
       feature_set:
         required: true
         type: string
-      ksu_branch:
-        required: false
-        type: string
-        default: ""
       susfs_commit:
         required: false
         type: string
@@ -76,28 +72,23 @@ on:
         required: false
         type: string
         default: "4k"
-      stock_config_artifact:
-        description: "Artifact name with prefetched stock configs (stock_<kver>[_16k].config)"
-        required: false
+      source_date_epoch:
+        description: "UTC Unix epoch captured once at workflow start"
+        required: true
         type: string
-        default: ""
+      build_timestamp:
+        description: "UTC build timestamp string captured once at workflow start"
+        required: true
+        type: string
 
 jobs:
   build-gki:
-    name: "${{ inputs.kernel_version }}.${{ inputs.sublevel }}-${{ inputs.android_version }}-${{ inputs.os_patch_level }} (${{ inputs.variant }})"
+    name: "${{ inputs.kernel_version }}.${{ inputs.sublevel }}-${{ inputs.android_version }}-${{ inputs.ack_release_month }} (${{ inputs.variant }})"
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v7
-
-      - name: Download Prefetched Stock Configs
-        if: inputs.stock_config_artifact != ''
-        continue-on-error: true
-        uses: actions/download-artifact@v7
-        with:
-          name: ${{ inputs.stock_config_artifact }}
-          path: stock-configs
 
       - name: Validate Page Size
         uses: ./.github/actions/validate-page-size
@@ -139,21 +130,15 @@ jobs:
           version: ${{ inputs.version }}
           android_version: ${{ inputs.android_version }}
           kernel_version: ${{ inputs.kernel_version }}
-          os_patch_level: ${{ inputs.os_patch_level }}
+          ack_release_month: ${{ inputs.ack_release_month }}
 
       - name: Initialize Config Fragment
         uses: ./.github/actions/initialize-config-fragment
-      - name: Spoof /proc/config.gz With Stock Config
-        uses: ./.github/actions/stock-config
-        with:
-          version: ${{ inputs.version }}
-          page_size: ${{ inputs.page_size }}
-          stock_config_dir: stock-configs
-
-      - name: Set Build Timestamp from Kernel Commit
+      - name: Set Build Timestamp
         uses: ./.github/actions/set-build-timestamp-from-kernel-commit
         with:
-          os_patch_level: ${{ inputs.os_patch_level }}
+          source_date_epoch: ${{ inputs.source_date_epoch }}
+          build_timestamp: ${{ inputs.build_timestamp }}
       - name: Extract Sublevel and Set File Name
         id: extract
         uses: ./.github/actions/extract-sublevel-file-name
@@ -161,7 +146,7 @@ jobs:
           android_version: ${{ inputs.android_version }}
           kernel_version: ${{ inputs.kernel_version }}
           sublevel: ${{ inputs.sublevel }}
-          os_patch_level: ${{ inputs.os_patch_level }}
+          ack_release_month: ${{ inputs.ack_release_month }}
           variant: ${{ inputs.variant }}
           page_size: ${{ inputs.page_size }}
 
@@ -172,7 +157,7 @@ jobs:
           android_version: ${{ inputs.android_version }}
           kernel_version: ${{ inputs.kernel_version }}
           sublevel: ${{ steps.extract.outputs.sublevel }}
-          os_patch_level: ${{ inputs.os_patch_level }}
+          ack_release_month: ${{ inputs.ack_release_month }}
 
       - name: Reject incompatible root/SUSFS combinations
         # One step for both: these are a single guard, and splitting them only
@@ -215,22 +200,6 @@ jobs:
           python3 "${{ github.workspace }}/.github/scripts/append_fragment.py" \
             "${{ github.workspace }}/.github/fragments/disable-susfs-for-sukisu-ultra-without-susfs-feature.fragment" \
             --dest wild_defconfig.fragment --label disable-susfs-for-sukisu-ultra-without-susfs-feature
-      - name: Single manager for BakaSU (multi-manager off)
-        if: inputs.root_flavor == 'bakasu'
-        shell: bash
-        working-directory: ${{ github.workspace }}/kernel/common
-        run: |
-          python3 "${{ github.workspace }}/.github/scripts/append_fragment.py" \
-            "${{ github.workspace }}/.github/fragments/single-manager-for-bakasu-multi-manager-off.fragment" \
-            --dest wild_defconfig.fragment --label single-manager-for-bakasu-multi-manager-off
-      - name: Enable KernelSU toolkit support for BakaSU
-        if: inputs.root_flavor == 'bakasu'
-        shell: bash
-        working-directory: ${{ github.workspace }}/kernel/common
-        run: |
-          python3 "${{ github.workspace }}/.github/scripts/append_fragment.py" \
-            "${{ github.workspace }}/.github/fragments/enable-kernelsu-toolkit-support-for-bakasu.fragment" \
-            --dest wild_defconfig.fragment --label enable-kernelsu-toolkit-support-for-bakasu
       - name: Single manager for SukiSU-Ultra (trim cert table)
         if: inputs.root_flavor == 'sukisu-ultra'
         uses: ./.github/actions/single-manager-for-sukisu-ultra-trim-cert-table
@@ -257,7 +226,7 @@ jobs:
           version: ${{ inputs.version }}
           android_version: ${{ inputs.android_version }}
           kernel_version: ${{ inputs.kernel_version }}
-          os_patch_level: ${{ inputs.os_patch_level }}
+          ack_release_month: ${{ inputs.ack_release_month }}
           sublevel: ${{ steps.extract.outputs.sublevel }}
           root_flavor: ${{ inputs.root_flavor }}
 
@@ -269,7 +238,7 @@ jobs:
         if: contains(inputs.feature_set, 'NET') || inputs.feature_set == 'All'
         uses: ./.github/actions/networking
         with:
-          os_patch_level: ${{ inputs.os_patch_level }}
+          ack_release_month: ${{ inputs.ack_release_month }}
           version: ${{ inputs.version }}
           kernel_version: ${{ inputs.kernel_version }}
           android_version: ${{ inputs.android_version }}
@@ -283,13 +252,13 @@ jobs:
           android_version: ${{ inputs.android_version }}
           kernel_version: ${{ inputs.kernel_version }}
           sublevel: ${{ steps.extract.outputs.sublevel }}
-          os_patch_level: ${{ inputs.os_patch_level }}
+          ack_release_month: ${{ inputs.ack_release_month }}
           droidspaces_commit: ${{ inputs.droidspaces_commit }}
 
       - name: USB Arsenal Patches
         # USB gadget functions (mass storage, HID, NCM) plus the kernel-patches
         # folder that makes a second gadget instance and CD-ROM/DVD emulation work.
-        # 6.1 has no patch set of its own upstream, so it takes the 5.15 one.
+        # Each kernel line reads its own upstream kernel-patches/<version> set.
         if: contains(inputs.feature_set, 'USBA') || inputs.feature_set == 'All'
         id: usba
         uses: ./.github/actions/usb-arsenal
@@ -351,19 +320,24 @@ jobs:
           sublevel: ${{ steps.extract.outputs.sublevel }}
           variant: ${{ inputs.variant }}
 
-      # DISABLED: the BPF stack (BTF + eBPF + FUSE-BPF) is off until there is a
-      # concrete need for it. Most of it is already in stock GKI (BPF_SYSCALL,
-      # DEBUG_INFO_BTF, FUSE_FS are =y on 5.15+), so the action was mainly adding
-      # BPF_EVENTS/kprobe/uprobe events and FUSE_BPF - tracing plumbing and an
-      # experimental FUSE-over-eBPF path that nothing here uses - at the cost of build
-      # time and extra config surface. If you require it, open an issue.
-      # - name: Enable BPF Stack (BTF + eBPF + FUSE-BPF)
-      #   if: contains(inputs.feature_set, 'BPF')
-      #   uses: ./.github/actions/btf
-      #   with:
-      #     version: ${{ inputs.version }}
-      #     kernel_version: ${{ inputs.kernel_version }}
-      #     sublevel: ${{ steps.extract.outputs.sublevel }}
+      # ON by default, and it is free on 5.15+. Measured against the branch
+      # defconfigs: android13-5.15, android14-6.1, android15-6.6 and
+      # android16-6.12 already carry BPF_SYSCALL, FUSE_FS, FUSE_BPF and
+      # DEBUG_INFO_BTF as =y, and BPF_EVENTS/KPROBE_EVENTS/UPROBE_EVENTS are
+      # default-y, so here the action only re-asserts stock.
+      # android12-5.10 is the exception: its stock gki_defconfig has
+      # BPF_SYSCALL alone, so this step is the ONLY thing that puts BTF,
+      # FUSE_BPF and the tracing events into a 5.10 kernel. That is not theory -
+      # r23 shipped without this step and its 5.10.237 image has no BTF blob at
+      # all, while r22's has 1.83 MB of it. Which is why the toggle exists:
+      # turning it off silently drops BTF on 5.10 and changes nothing elsewhere.
+      - name: Enable BPF Stack (BTF + eBPF + FUSE-BPF)
+        if: contains(inputs.feature_set, 'BPF')
+        uses: ./.github/actions/btf
+        with:
+          version: ${{ inputs.version }}
+          kernel_version: ${{ inputs.kernel_version }}
+          sublevel: ${{ steps.extract.outputs.sublevel }}
 
       - name: Apply Device-Specific Patches
         uses: ./.github/actions/apply-device-patches
@@ -371,13 +345,8 @@ jobs:
           version: ${{ inputs.version }}
           kernel_version: ${{ inputs.kernel_version }}
 
-      - name: Integrate NoMount
-        if: contains(inputs.feature_set, 'NoMount') || inputs.feature_set == 'All'
-        uses: ./.github/actions/nomount
-        with:
-          commit: ${{ inputs.nomount_commit }}
-          kernel_version: ${{ inputs.kernel_version }}
-
+      # In-kernel NoMount integration is disabled: NoMount now ships only as
+      # the LKM/metamodule built by the build-nomount-module job.
       - name: Apply Kernel Branding
         uses: ./.github/actions/apply-kernel-branding
         with:
@@ -390,13 +359,16 @@ jobs:
           keep_kmi: ${{ inputs.keep_kmi }}
 
       - name: Remove Protected Exports
+        # 6.18 keeps the GKI protected lists so the kernel refuses what stock
+        # refuses; its modules verify through the ROM certificate that
+        # apply-device-patches installs.
+        if: inputs.version != 'android17-6.18'
         uses: ./.github/actions/remove-protected-exports
 
       - name: Clean Kernel Flags
         uses: ./.github/actions/clean-kernel-flags
 
       - name: Scan and collect patch rejects
-        id: scan
         if: always()
         uses: ./.github/actions/scan-patch-rejects
 
@@ -433,7 +405,7 @@ jobs:
         uses: ./.github/actions/abi-gate
         with:
           version: ${{ inputs.version }}
-          date: ${{ inputs.os_patch_level }}
+          date: ${{ inputs.ack_release_month }}
 
       - name: Extract the built .config
         if: always()
@@ -449,9 +421,9 @@ jobs:
           job_status: ${{ job.status }}
           file_name: ${{ steps.extract.outputs.file_name }}
           kernel_version: ${{ inputs.kernel_version }}
-          sublevel: ${{ inputs.sublevel }}
+          sublevel: ${{ steps.extract.outputs.sublevel }}
           android_version: ${{ inputs.android_version }}
-          os_patch_level: ${{ inputs.os_patch_level }}
+          ack_release_month: ${{ inputs.ack_release_month }}
           variant: ${{ inputs.variant }}
           page_size: ${{ inputs.page_size }}
           feature_set: ${{ inputs.feature_set }}
@@ -477,8 +449,10 @@ jobs:
           nomount_commit: ${{ inputs.nomount_commit }}
           android_version: ${{ inputs.android_version }}
           kernel_version: ${{ inputs.kernel_version }}
-          os_patch_level: ${{ inputs.os_patch_level }}
+          ack_release_month: ${{ inputs.ack_release_month }}
           page_size: ${{ inputs.page_size }}
+          artifact_url: ${{ steps.kernel-artifact.outputs.artifact-url }}
+          artifact_digest: ${{ steps.kernel-artifact.outputs.artifact-digest }}
 
       - name: Upload Build Summary + Metadata
         uses: actions/upload-artifact@v7
