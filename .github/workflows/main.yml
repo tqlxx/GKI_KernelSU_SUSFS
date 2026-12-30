@@ -1689,7 +1689,10 @@ jobs:
           shopt -s nullglob globstar
 
           # Collect assets first so a glob miss fails fast instead of mid-release.
-          files=(release-assets/**/*.zip release-assets/**/*.apk release-assets/**/*-boot*.img)
+          files=()
+          for candidate in release-assets/**/*.zip release-assets/**/*.apk release-assets/**/*-boot*.img; do
+            [[ -f "$candidate" ]] && files+=("$candidate")
+          done
           if [ "${#files[@]}" -eq 0 ]; then
             echo "No release assets found" >&2
             exit 1
